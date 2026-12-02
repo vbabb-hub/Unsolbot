@@ -27,6 +27,10 @@ jobs:
           pip install -r requirements.txt
 
       - name: Esecuzione del Bot di Simulazione
+        env:
+          TRADING_MODE: ${{ secrets.TRADING_MODE }}
+          JUPITER_API_KEY: ${{ secrets.JUPITER_API_KEY }}
+          SOLANA_RPC_URLS: ${{ secrets.SOLANA_RPC_URLS }}
         run: python src/simulator.py
 
       - name: Aggiorna la dashboard web e il README
