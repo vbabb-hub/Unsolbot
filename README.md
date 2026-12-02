@@ -1,7 +1,7 @@
 # 🤖 Unsolbot - Solana Paper Trading ($30)
 
 🌐 **Dashboard Web Live:** [https://vbabb-hub.github.io/Unsolbot/](https://vbabb-hub.github.io/Unsolbot/)  
-*Ultimo aggiornamento:* `2026-12-02 09:05:49 UTC`
+*Ultimo aggiornamento:* `2026-12-02 14:34:53 UTC`
 
 ---
 
@@ -12,22 +12,22 @@
 | **Capitale Iniziale** | `$30.00` |
 | **Cash Disponibile** | `$6.65` |
 | **Asset in SOL** | `0.3055 SOL` |
-| **Valore Totale** | **$28.87** |
-| **Performance (P&L)** | **$-1.13** (-3.76%) |
+| **Valore Totale** | **$28.70** |
+| **Performance (P&L)** | **$-1.30** (-4.34%) |
 
 ---
 
-### 📊 2. Trend Solana (`$72.74`)
+### 📊 2. Trend Solana (`$72.17`)
 
 | 1h | 1d | 1w | 1m | 1y | ATH |
 | :---: | :---: | :---: | :---: | :---: | :---: |
-| `-0.87%` | `-0.95%` | `+6.91%` | `-23.09%` | `-42.35%` | **`$293.31`** |
+| `-0.23%` | `-1.40%` | `+8.06%` | `-23.42%` | `-44.77%` | **`$293.31`** |
 
 ---
 
 ### 🎯 3. Posizioni Aperte (4 Tranches - No Stop-Loss)
 
-| Tranche | Quantità / Investito | Ingresso | Target TP (+5%) |
+| Tranche | Quantità / Investito | Ingresso | Target TP |
 | :--- | :--- | :--- | :--- |
 | Tranche #1 | 0.0735 SOL ($6.00) | $81.65 | $85.73 (+5%) |
 | Tranche #2 | 0.0758 SOL ($5.95) | $78.55 | $82.48 (+5%) |
@@ -40,7 +40,7 @@
 
 | Parametro | Valore |
 | :--- | :--- |
-| **SMA (20)** | `$72.91` |
-| **RSI (14)** | `51.9` |
+| **SMA (20)** | `$72.21` |
+| **RSI (14)** | `43.3` |
 | **Segnale** | `HOLD (Attesa)` |
-| **Evento** | `In attesa (posizioni attive: 4). Trend OK: False, RSI Corrente: 51.9` |
+| **Evento** | `In attesa (posizioni attive: 4). Trend OK: False, RSI Corrente: 43.3` |
