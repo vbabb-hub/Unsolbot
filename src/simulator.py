@@ -1,7 +1,13 @@
 import json
 import os
 from datetime import datetime, timezone
-from bot_logic import get_sol_market_data, analyze_market
+
+try:
+    from bot_logic import get_sol_market_data, analyze_market
+    from dex_executor import SolanaDexExecutor
+except ImportError:
+    from src.bot_logic import get_sol_market_data, analyze_market
+    from src.dex_executor import SolanaDexExecutor
 
 PORTFOLIO_FILE = "src/portfolio.json"
 README_FILE = "README.md"
@@ -82,13 +88,20 @@ def format_pct_badge(val):
     return f'<span class="px-2 py-1 rounded-md text-xs font-mono font-semibold border {color}">{val:+.2f}%</span>'
 
 
-def update_dashboards(timestamp, price, changes, sma, rsi, signal, portfolio, total_value, pnl, action_msg, now_utc):
+def update_dashboards(timestamp, price, changes, sma, rsi, signal, portfolio, total_value, pnl, action_msg, now_utc, trading_mode):
     invested_capital = sum(p['cost'] for p in portfolio['positions'])
     total_sol = sum(p['amount'] for p in portfolio['positions'])
 
     exposure_pct = (invested_capital / total_value * 100) if total_value > 0 else 0.0
     num_pos = len(portfolio['positions'])
     pnl_pct = (pnl / portfolio['initial_capital']) * 100
+
+    mode_label = "Live Trading" if trading_mode == "live" else "Paper Trading"
+    mode_badge_style = (
+        "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
+        if trading_mode == "live"
+        else "bg-purple-500/20 text-purple-300 border-purple-500/30"
+    )
 
     # --- 1. GENERAZIONE INDEX.HTML ---
     pos_rows_html = ""
@@ -136,7 +149,7 @@ def update_dashboards(timestamp, price, changes, sma, rsi, signal, portfolio, to
             <div class="flex items-center space-x-3">
                 <div class="h-10 w-10 rounded-xl bg-gradient-to-tr from-purple-600 to-emerald-400 flex items-center justify-center text-slate-950 font-bold text-xl">S</div>
                 <div>
-                    <h1 class="text-xl md:text-2xl font-bold text-white tracking-tight">Unsolbot <span class="text-xs font-normal uppercase tracking-wider px-2 py-0.5 ml-2 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">Paper Trading</span></h1>
+                    <h1 class="text-xl md:text-2xl font-bold text-white tracking-tight">Unsolbot <span class="text-xs font-normal uppercase tracking-wider px-2 py-0.5 ml-2 rounded border {mode_badge_style}">{mode_label}</span></h1>
                     <p class="text-xs text-slate-400 mt-0.5">Strategia Combinata (SMA 20 + RSI Rebound > 35) • Max Cap 80% • Step -3% • TP +5% (+2% dopo 48h)</p>
                 </div>
             </div>
@@ -286,7 +299,7 @@ def update_dashboards(timestamp, price, changes, sma, rsi, signal, portfolio, to
     readme_content = f"""# 🤖 Unsolbot - Solana Paper Trading ($30)
 
 🌐 **Dashboard Web Live:** [https://vbabb-hub.github.io/Unsolbot/](https://vbabb-hub.github.io/Unsolbot/)  
-*Ultimo aggiornamento:* `{timestamp} UTC`
+*Ultimo aggiornamento:* `{timestamp} UTC` • *Modalità:* `{mode_label}`
 
 ---
 
@@ -333,7 +346,13 @@ def update_dashboards(timestamp, price, changes, sma, rsi, signal, portfolio, to
 def run_paper_trade():
     now_utc = datetime.now(timezone.utc)
     timestamp = now_utc.strftime('%Y-%m-%d %H:%M:%S')
-    print(f"[{timestamp}] === Avvio Ciclo Bot Trading (SMA + RSI Rebound) ===")
+
+    raw_mode = os.getenv("TRADING_MODE", "paper").strip().lower()
+    trading_mode = "live" if raw_mode == "live" else "paper"
+
+    print(f"[{timestamp}] === Avvio Ciclo Bot Trading (Modalità: {trading_mode.upper()}) ===")
+
+    executor = SolanaDexExecutor(mode=trading_mode)
 
     price, changes = get_sol_market_data()
     if not price:
@@ -355,10 +374,16 @@ def run_paper_trade():
         pos['tp'] = tp_price
 
         if price >= tp_price:
-            sale_value = pos['amount'] * price
-            freed_cash += sale_value
-            tag_aged = " [TP +2% 48h+]" if is_aged else f" [TP +{tp_pct*100:.0f}%]"
-            action_logs.append(f"🎯 TP raggiunto{tag_aged}! Venduti {pos['amount']:.4f} SOL a ${price:.2f} per ${sale_value:.2f}")
+            sell_res = executor.sell_sol_for_usdc(sol_amount=pos['amount'], reference_price=price)
+            if sell_res.success:
+                sale_value = sell_res.out_amount
+                freed_cash += sale_value
+                tag_aged = " [TP +2% 48h+]" if is_aged else f" [TP +{tp_pct*100:.0f}%]"
+                tx_info = f" (tx: {sell_res.tx_signature})" if sell_res.tx_signature and sell_res.tx_signature != "PAPER_SELL" else ""
+                action_logs.append(f"🎯 TP raggiunto{tag_aged}! Venduti {pos['amount']:.4f} SOL a ${sell_res.effective_price:.2f} per ${sale_value:.2f}{tx_info}")
+            else:
+                remaining_positions.append(pos)
+                action_logs.append(f"⚠️ Vendita TP fallita ({pos['amount']:.4f} SOL): {sell_res.error}")
         else:
             remaining_positions.append(pos)
 
@@ -388,21 +413,30 @@ def run_paper_trade():
             if not action_logs:
                 action_logs.append(f"Segnale BUY valido, ma bloccato: {step_msg}")
         elif current_invested < max_investment_allowed and portfolio["cash"] >= amount_per_tranche:
-            sol_bought = amount_per_tranche / price
-            tp_price = round(price * (1.0 + DEFAULT_TP_PCT), 6)
-            new_position = {
-                "amount": sol_bought,
-                "cost": amount_per_tranche,
-                "entry": price,
-                "tp": tp_price,
-                "opened_at": now_utc.isoformat()
-            }
-            portfolio['positions'].append(new_position)
-            portfolio["cash"] -= amount_per_tranche
+            buy_res = executor.buy_sol_with_usdc(usd_amount=amount_per_tranche, reference_price=price)
+            if buy_res.success:
+                sol_bought = buy_res.out_amount
+                actual_cost = buy_res.in_amount
+                actual_entry = buy_res.effective_price
+                tp_price = round(actual_entry * (1.0 + DEFAULT_TP_PCT), 6)
+                new_position = {
+                    "amount": sol_bought,
+                    "cost": actual_cost,
+                    "entry": actual_entry,
+                    "tp": tp_price,
+                    "opened_at": now_utc.isoformat()
+                }
+                portfolio['positions'].append(new_position)
+                portfolio["cash"] -= actual_cost
 
-            msg = f"🛒 BUY (SMA + RSI Rebound): Acquistati {sol_bought:.4f} SOL (${amount_per_tranche:.2f}) a ${price:.2f}. TP a ${tp_price:.2f}"
-            action_logs.append(msg)
-            print(f">>> [ACQUISTO STRATEGICO] {msg}")
+                tx_info = f" (tx: {buy_res.tx_signature})" if buy_res.tx_signature and buy_res.tx_signature != "PAPER_BUY" else ""
+                msg = f"🛒 BUY (SMA + RSI Rebound): Acquistati {sol_bought:.4f} SOL (${actual_cost:.2f}) a ${actual_entry:.2f}. TP a ${tp_price:.2f}{tx_info}"
+                action_logs.append(msg)
+                print(f">>> [ACQUISTO STRATEGICO] {msg}")
+            else:
+                msg = f"⚠️ Acquisto bloccato dall'executor: {buy_res.error}"
+                action_logs.append(msg)
+                print(f">>> [ERRORE EXECUTOR] {msg}")
         else:
             msg = "Segnale di rimbalzo valido, ma cap 80% raggiunto o cash insufficiente."
             if not action_logs:
@@ -420,7 +454,7 @@ def run_paper_trade():
     pnl = total_value - portfolio['initial_capital']
 
     save_portfolio(portfolio)
-    update_dashboards(timestamp, price, changes, sma, rsi, signal, portfolio, total_value, pnl, action_msg, now_utc)
+    update_dashboards(timestamp, price, changes, sma, rsi, signal, portfolio, total_value, pnl, action_msg, now_utc, trading_mode)
 
     print("=== Ciclo completato con successo ===")
 
