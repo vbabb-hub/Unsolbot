@@ -1,35 +1,91 @@
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from bot_logic import get_sol_market_data, analyze_market
 
 PORTFOLIO_FILE = "src/portfolio.json"
 README_FILE = "README.md"
 HTML_FILE = "index.html"
 
+DEFAULT_TP_PCT = 0.05
+AGED_TP_PCT = 0.02
+AGED_HOURS = 48.0
+MIN_STEP_PCT = 0.03
+MAX_EXPOSURE_PCT = 0.80
+TRANCHE_ALLOCATION_PCT = 0.20
+
+
+def parse_opened_at(pos):
+    raw = pos.get("opened_at")
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(raw)
+        if dt.tzinfo is None:
+            return dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+def get_position_tp_info(pos, now_utc):
+    entry = float(pos["entry"])
+    opened_dt = parse_opened_at(pos)
+    is_aged = False
+    tp_pct = DEFAULT_TP_PCT
+
+    if opened_dt is not None:
+        age_hours = (now_utc - opened_dt).total_seconds() / 3600.0
+        if age_hours >= AGED_HOURS:
+            is_aged = True
+            tp_pct = AGED_TP_PCT
+
+    tp_price = round(entry * (1.0 + tp_pct), 6)
+    return tp_price, tp_pct, is_aged
+
+
+def can_open_tranche(positions, current_price):
+    if not positions:
+        return True, "Nessuna posizione aperta"
+
+    lowest_entry = min(float(p["entry"]) for p in positions)
+    max_allowed_entry = lowest_entry * (1.0 - MIN_STEP_PCT)
+
+    if current_price > max_allowed_entry:
+        return (
+            False,
+            f"Anti-clustering attivo: prezzo ${current_price:.2f} sopra soglia ${max_allowed_entry:.2f} (-{MIN_STEP_PCT*100:.0f}% da ${lowest_entry:.2f})"
+        )
+
+    return True, "Distanza minima tra ingressi rispettata"
+
+
 def load_portfolio():
     if os.path.exists(PORTFOLIO_FILE):
-        with open(PORTFOLIO_FILE, "r") as f:
+        with open(PORTFOLIO_FILE, "r", encoding="utf-8") as f:
             return json.load(f)
     return {
-        "cash": 30.00, 
-        "initial_capital": 30.00, 
+        "cash": 30.00,
+        "initial_capital": 30.00,
         "positions": [],
         "prev_rsi": None
     }
 
+
 def save_portfolio(portfolio):
-    with open(PORTFOLIO_FILE, "w") as f:
+    with open(PORTFOLIO_FILE, "w", encoding="utf-8") as f:
         json.dump(portfolio, f, indent=4)
+
 
 def format_pct_badge(val):
     color = "text-emerald-400 bg-emerald-500/10 border-emerald-500/20" if val >= 0 else "text-rose-400 bg-rose-500/10 border-rose-500/20"
     return f'<span class="px-2 py-1 rounded-md text-xs font-mono font-semibold border {color}">{val:+.2f}%</span>'
 
-def update_dashboards(timestamp, price, changes, sma, rsi, signal, portfolio, total_value, pnl, action_msg):
+
+def update_dashboards(timestamp, price, changes, sma, rsi, signal, portfolio, total_value, pnl, action_msg, now_utc):
     invested_capital = sum(p['cost'] for p in portfolio['positions'])
     total_sol = sum(p['amount'] for p in portfolio['positions'])
-    
+
     exposure_pct = (invested_capital / total_value * 100) if total_value > 0 else 0.0
     num_pos = len(portfolio['positions'])
     pnl_pct = (pnl / portfolio['initial_capital']) * 100
@@ -38,14 +94,20 @@ def update_dashboards(timestamp, price, changes, sma, rsi, signal, portfolio, to
     pos_rows_html = ""
     if num_pos > 0:
         for i, pos in enumerate(portfolio['positions'], 1):
+            tp_price, tp_pct, is_aged = get_position_tp_info(pos, now_utc)
             pos_pnl_pct = ((price - pos['entry']) / pos['entry']) * 100
             pos_color = "text-emerald-400" if pos_pnl_pct >= 0 else "text-rose-400"
+            tp_badge = (
+                '<span class="ml-1.5 px-1.5 py-0.5 text-[10px] rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">TP +2% (48h+)</span>'
+                if is_aged else
+                '<span class="ml-1.5 px-1.5 py-0.5 text-[10px] rounded bg-amber-500/10 text-amber-300 border border-amber-500/20">TP +5%</span>'
+            )
             pos_rows_html += f"""
             <tr class="border-b border-slate-800 hover:bg-slate-800/40 transition">
                 <td class="py-3 px-3 font-medium text-slate-200">#{i}</td>
                 <td class="py-3 px-3 font-mono text-slate-300">{pos['amount']:.4f} SOL <span class="text-xs text-slate-500">(${pos['cost']:.2f})</span></td>
                 <td class="py-3 px-3 font-mono text-slate-300">${pos['entry']:.2f}</td>
-                <td class="py-3 px-3 font-mono text-amber-400 font-semibold">${pos['tp']:.2f}</td>
+                <td class="py-3 px-3 font-mono text-amber-400 font-semibold">${tp_price:.2f} {tp_badge}</td>
                 <td class="py-3 px-3 font-mono {pos_color} text-right">{pos_pnl_pct:+.2f}%</td>
             </tr>"""
     else:
@@ -75,7 +137,7 @@ def update_dashboards(timestamp, price, changes, sma, rsi, signal, portfolio, to
                 <div class="h-10 w-10 rounded-xl bg-gradient-to-tr from-purple-600 to-emerald-400 flex items-center justify-center text-slate-950 font-bold text-xl">S</div>
                 <div>
                     <h1 class="text-xl md:text-2xl font-bold text-white tracking-tight">Unsolbot <span class="text-xs font-normal uppercase tracking-wider px-2 py-0.5 ml-2 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">Paper Trading</span></h1>
-                    <p class="text-xs text-slate-400 mt-0.5">Strategia Combinata (SMA 20 + RSI Rebound > 35) • Max Cap 80% • No Stop-Loss</p>
+                    <p class="text-xs text-slate-400 mt-0.5">Strategia Combinata (SMA 20 + RSI Rebound > 35) • Max Cap 80% • Step -3% • TP +5% (+2% dopo 48h)</p>
                 </div>
             </div>
             <div class="mt-4 md:mt-0 text-left md:text-right">
@@ -92,7 +154,7 @@ def update_dashboards(timestamp, price, changes, sma, rsi, signal, portfolio, to
                 <div>
                     <div class="flex items-center justify-between mb-4">
                         <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-400">1. Portafoglio & Capitale</h2>
-                        <span class="text-xs font-mono px-2.5 py-1 rounded-full bg-slate-800 text-slate-300">Esposizione: {exposure_pct:.0f}% / 80%</span>
+                        <span class="text-xs font-mono px-2.5 py-1 rounded-full bg-slate-800 text-slate-300">Esposizione: {exposure_pct:.0f}% / {MAX_EXPOSURE_PCT*100:.0f}%</span>
                     </div>
                     <div class="grid grid-cols-2 gap-4 my-2">
                         <div class="bg-slate-950/60 p-4 rounded-xl border border-slate-800/80">
@@ -159,7 +221,7 @@ def update_dashboards(timestamp, price, changes, sma, rsi, signal, portfolio, to
             <section class="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 shadow-lg">
                 <div class="flex items-center justify-between mb-4">
                     <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-400">3. Posizioni Aperte ({num_pos} Tranches)</h2>
-                    <span class="text-xs px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20">TP +5% • No Stop-Loss</span>
+                    <span class="text-xs px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20">TP +5% / +2% (48h+) • No Stop-Loss</span>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="w-full text-left border-collapse text-sm">
@@ -215,7 +277,9 @@ def update_dashboards(timestamp, price, changes, sma, rsi, signal, portfolio, to
     md_positions = ""
     if num_pos > 0:
         for i, pos in enumerate(portfolio['positions'], 1):
-            md_positions += f"| Tranche #{i} | {pos['amount']:.4f} SOL (${pos['cost']:.2f}) | ${pos['entry']:.2f} | ${pos['tp']:.2f} (+5%) |\n"
+            tp_price, tp_pct, is_aged = get_position_tp_info(pos, now_utc)
+            tp_label = f"+{tp_pct*100:.0f}% (48h+)" if is_aged else f"+{tp_pct*100:.0f}%"
+            md_positions += f"| Tranche #{i} | {pos['amount']:.4f} SOL (${pos['cost']:.2f}) | ${pos['entry']:.2f} | ${tp_price:.2f} ({tp_label}) |\n"
     else:
         md_positions = "| Nessuna posizione attiva | --- | --- | --- |\n"
 
@@ -248,7 +312,7 @@ def update_dashboards(timestamp, price, changes, sma, rsi, signal, portfolio, to
 
 ### 🎯 3. Posizioni Aperte ({num_pos} Tranches - No Stop-Loss)
 
-| Tranche | Quantità / Investito | Ingresso | Target TP (+5%) |
+| Tranche | Quantità / Investito | Ingresso | Target TP |
 | :--- | :--- | :--- | :--- |
 {md_positions}
 ---
@@ -265,10 +329,12 @@ def update_dashboards(timestamp, price, changes, sma, rsi, signal, portfolio, to
     with open(README_FILE, "w", encoding="utf-8") as f:
         f.write(readme_content)
 
+
 def run_paper_trade():
-    timestamp = datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S')
+    now_utc = datetime.now(timezone.utc)
+    timestamp = now_utc.strftime('%Y-%m-%d %H:%M:%S')
     print(f"[{timestamp}] === Avvio Ciclo Bot Trading (SMA + RSI Rebound) ===")
-    
+
     price, changes = get_sol_market_data()
     if not price:
         print("Impossibile recuperare il prezzo di Solana.")
@@ -276,22 +342,23 @@ def run_paper_trade():
 
     portfolio = load_portfolio()
     signal, sma, rsi = analyze_market()
-    
+
     prev_rsi = portfolio.get("prev_rsi", None)
     action_logs = []
 
-    total_sol_held = sum(p['amount'] for p in portfolio['positions'])
-    total_value = portfolio["cash"] + (total_sol_held * price)
-
-    # 1. CONTROLLO TAKE PROFIT INDIPENDENTE
+    # 1. CONTROLLO TAKE PROFIT INDIPENDENTE (+5% standard, +2% dopo 48h)
     remaining_positions = []
     freed_cash = 0.0
 
     for pos in portfolio['positions']:
-        if price >= pos['tp']:
+        tp_price, tp_pct, is_aged = get_position_tp_info(pos, now_utc)
+        pos['tp'] = tp_price
+
+        if price >= tp_price:
             sale_value = pos['amount'] * price
             freed_cash += sale_value
-            action_logs.append(f"🎯 TP raggiunto! Venduti {pos['amount']:.4f} SOL a ${price:.2f} per ${sale_value:.2f}")
+            tag_aged = " [TP +2% 48h+]" if is_aged else f" [TP +{tp_pct*100:.0f}%]"
+            action_logs.append(f"🎯 TP raggiunto{tag_aged}! Venduti {pos['amount']:.4f} SOL a ${price:.2f} per ${sale_value:.2f}")
         else:
             remaining_positions.append(pos)
 
@@ -301,45 +368,49 @@ def run_paper_trade():
     total_sol_held = sum(p['amount'] for p in portfolio['positions'])
     total_value = portfolio["cash"] + (total_sol_held * price)
 
-    # 2. LOGICA COMBINATA: TREND SMA 20 + RSI REBOUND (> 35)
-    max_investment_allowed = total_value * 0.80
+    # 2. LOGICA COMBINATA: TREND SMA 20 + RSI REBOUND (> 35) + DISTANZA MINIMA -3%
+    max_investment_allowed = total_value * MAX_EXPOSURE_PCT
     current_invested = sum(p['cost'] for p in portfolio['positions'])
-    amount_per_tranche = total_value * 0.20
+    amount_per_tranche = total_value * TRANCHE_ALLOCATION_PCT
 
-    # Filtro Trend: Il prezzo deve essere sopra la SMA 20
     trend_ok = price > sma
 
-    # Trigger RSI: L'RSI era sotto 35 ed è risalito sopra 35 (oppure primo avvio sotto 35)
     if prev_rsi is None:
-        rsi_trigger = (rsi < 35)  # Al primo avvio se è già in ipervenduto
+        rsi_trigger = (rsi < 35)
     else:
         rsi_trigger = (prev_rsi < 35 and rsi >= 35)
 
     should_buy = trend_ok and rsi_trigger
 
     if should_buy:
-        if current_invested < max_investment_allowed and portfolio["cash"] >= amount_per_tranche:
+        step_ok, step_msg = can_open_tranche(portfolio['positions'], price)
+        if not step_ok:
+            if not action_logs:
+                action_logs.append(f"Segnale BUY valido, ma bloccato: {step_msg}")
+        elif current_invested < max_investment_allowed and portfolio["cash"] >= amount_per_tranche:
             sol_bought = amount_per_tranche / price
+            tp_price = round(price * (1.0 + DEFAULT_TP_PCT), 6)
             new_position = {
                 "amount": sol_bought,
                 "cost": amount_per_tranche,
                 "entry": price,
-                "tp": price * 1.05
+                "tp": tp_price,
+                "opened_at": now_utc.isoformat()
             }
             portfolio['positions'].append(new_position)
             portfolio["cash"] -= amount_per_tranche
-            
-            msg = f"🛒 BUY (SMA + RSI Rebound): Acquistati {sol_bought:.4f} SOL (${amount_per_tranche:.2f}) a ${price:.2f}. TP a ${new_position['tp']:.2f}"
+
+            msg = f"🛒 BUY (SMA + RSI Rebound): Acquistati {sol_bought:.4f} SOL (${amount_per_tranche:.2f}) a ${price:.2f}. TP a ${tp_price:.2f}"
             action_logs.append(msg)
             print(f">>> [ACQUISTO STRATEGICO] {msg}")
         else:
             msg = "Segnale di rimbalzo valido, ma cap 80% raggiunto o cash insufficiente."
-            if not action_logs: action_logs.append(msg)
+            if not action_logs:
+                action_logs.append(msg)
     else:
         if not action_logs:
             action_logs.append(f"In attesa (posizioni attive: {len(portfolio['positions'])}). Trend OK: {trend_ok}, RSI Corrente: {rsi:.1f}")
 
-    # Aggiornamo la memoria del precedente RSI per il prossimo ciclo
     portfolio["prev_rsi"] = rsi
 
     action_msg = " | ".join(action_logs)
@@ -349,9 +420,10 @@ def run_paper_trade():
     pnl = total_value - portfolio['initial_capital']
 
     save_portfolio(portfolio)
-    update_dashboards(timestamp, price, changes, sma, rsi, signal, portfolio, total_value, pnl, action_msg)
-    
+    update_dashboards(timestamp, price, changes, sma, rsi, signal, portfolio, total_value, pnl, action_msg, now_utc)
+
     print("=== Ciclo completato con successo ===")
+
 
 if __name__ == "__main__":
     run_paper_trade()
