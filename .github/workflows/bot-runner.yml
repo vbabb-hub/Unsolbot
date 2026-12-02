@@ -26,6 +26,14 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Test rapido Jupiter e Multi-RPC (solo manuale)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          JUPITER_API_KEY: ${{ secrets.JUPITER_API_KEY }}
+          SOLANA_RPC_URLS: ${{ secrets.SOLANA_RPC_URLS }}
+        run: |
+          python -c "from src.dex_executor import SolanaDexExecutor, USDC_MINT, SOL_MINT; ex = SolanaDexExecutor(mode='paper'); print('Quote 6 USDC:', ex.get_quote_only(USDC_MINT, SOL_MINT, 6000000).get('outAmount')); print('Blockheight:', ex.rpc.call_rpc('getBlockHeight', []))"
+
       - name: Esecuzione del Bot di Simulazione
         env:
           TRADING_MODE: ${{ secrets.TRADING_MODE }}
