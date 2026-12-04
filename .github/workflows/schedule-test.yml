@@ -1,0 +1,17 @@
+
+name: Schedule Diagnostic
+
+on:
+  schedule:
+    - cron: '13,33,53 * * * *'
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verifica avvio automatico
+        run: |
+          echo "SCHEDULE OK"
+          echo "Event: ${{ github.event_name }}"
+          date -u
