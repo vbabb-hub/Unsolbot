@@ -1,7 +1,7 @@
 # 🤖 Unsolbot - Solana Paper Trading ($30)
 
 🌐 **Dashboard Web Live:** [https://vbabb-hub.github.io/Unsolbot/](https://vbabb-hub.github.io/Unsolbot/)  
-*Ultimo aggiornamento:* `2026-12-12 14:55:00 UTC` • *Modalità:* `Paper Trading`
+*Ultimo aggiornamento:* `2026-12-13 06:30:13 UTC` • *Modalità:* `Paper Trading`
 
 ---
 
@@ -21,7 +21,7 @@
 
 | 1h | 1d | 1w | 1m | 1y | ATH |
 | :---: | :---: | :---: | :---: | :---: | :---: |
-| `+0.49%` | `+3.58%` | `+5.50%` | `-28.51%` | `-58.15%` | **`$293.31`** |
+| `-0.29%` | `+0.43%` | `-0.93%` | `-25.88%` | `-56.16%` | **`$293.31`** |
 
 ---
 
@@ -40,7 +40,7 @@
 
 | Parametro | Valore |
 | :--- | :--- |
-| **SMA (20)** | `$58.06` |
-| **RSI (14)** | `67.9` |
-| **Segnale** | `HOLD (Attesa)` |
-| **Evento** | `In attesa (posizioni attive: 4). Trend OK: True, RSI Corrente: 67.9` |
+| **SMA (20)** | `$58.16` |
+| **RSI (14)** | `38.0` |
+| **Segnale** | `BUY_SIGNAL (Trend Rialzista)` |
+| **Evento** | `In attesa (posizioni attive: 4). Trend OK: True, RSI Corrente: 38.0` |
