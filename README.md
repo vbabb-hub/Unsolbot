@@ -1,7 +1,7 @@
 # 🤖 Unsolbot - Solana Paper Trading ($30)
 
 🌐 **Dashboard Web Live:** [https://vbabb-hub.github.io/Unsolbot/](https://vbabb-hub.github.io/Unsolbot/)  
-*Ultimo aggiornamento:* `2026-12-31 17:57:41 UTC` • *Modalità:* `Paper Trading`
+*Ultimo aggiornamento:* `2026-12-31 23:42:45 UTC` • *Modalità:* `Paper Trading`
 
 ---
 
@@ -12,16 +12,16 @@
 | **Capitale Iniziale** | `$30.00` |
 | **Cash Disponibile** | `$6.65` |
 | **Asset in SOL** | `0.3055 SOL` |
-| **Valore Totale** | **$24.75** |
-| **Performance (P&L)** | **$-5.25** (-17.52%) |
+| **Valore Totale** | **$24.86** |
+| **Performance (P&L)** | **$-5.14** (-17.13%) |
 
 ---
 
-### 📊 2. Trend Solana (`$59.23`)
+### 📊 2. Trend Solana (`$59.61`)
 
 | 1h | 1d | 1w | 1m | 1y | ATH |
 | :---: | :---: | :---: | :---: | :---: | :---: |
-| `-0.06%` | `+0.55%` | `-3.66%` | `-19.12%` | `-52.48%` | **`$293.31`** |
+| `-1.04%` | `-0.82%` | `-2.14%` | `-17.69%` | `-52.17%` | **`$293.31`** |
 
 ---
 
@@ -40,7 +40,7 @@
 
 | Parametro | Valore |
 | :--- | :--- |
-| **SMA (20)** | `$59.27` |
-| **RSI (14)** | `45.5` |
-| **Segnale** | `HOLD (Attesa)` |
-| **Evento** | `In attesa (posizioni attive: 4). Trend OK: False, RSI Corrente: 45.5` |
+| **SMA (20)** | `$59.99` |
+| **RSI (14)** | `7.3` |
+| **Segnale** | `BUY_SIGNAL (RSI Ipervenduto)` |
+| **Evento** | `In attesa (posizioni attive: 4). Trend OK: False, RSI Corrente: 7.3` |
